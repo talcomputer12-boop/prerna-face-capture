@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#17394a">
+  <title>Prerna Face Capture</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#f4f6fb;color:#111827;font-family:Arial,Helvetica,sans-serif;display:flex;align-items:center;justify-content:center;padding:14px}
+    .shell{width:100%;max-width:470px;background:#fff;border:1px solid #e5e7eb;border-radius:24px;padding:18px;box-shadow:0 16px 50px rgba(15,23,42,.13)}
+    .top{display:flex;align-items:center;justify-content:space-between;color:#334155;font-size:12px;font-weight:700;margin-bottom:18px}
+    .pill{padding:7px 11px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:99px}
+    h1{font-size:23px;text-align:center;margin:3px 0 7px}
+    .sub{text-align:center;color:#64748b;font-size:12px;line-height:1.55;margin:0 0 15px}
+    .tips{display:grid;gap:7px;margin-bottom:14px;font-size:11px;color:#475569}
+    .tips span:before{content:'✓';color:#059669;font-weight:900;margin-right:8px}
+    .stage{display:none;position:relative;width:100%;aspect-ratio:3/4;max-height:60vh;min-height:290px;border-radius:18px;overflow:hidden;background:#163849;align-items:center;justify-content:center}
+    video{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;transform:scaleX(-1)}
+    .face-ring{position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);width:64%;aspect-ratio:1/1.12;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 8px rgba(255,255,255,.13),0 0 0 999px rgba(0,0,0,.12);pointer-events:none}
+    .face-ring:after{content:'';position:absolute;inset:-12px;border:2px dashed rgba(255,255,255,.85);border-radius:50%;animation:spin 16s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .hint{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;background:rgba(0,0,0,.58);color:#fff;border-radius:30px;padding:9px 13px;font-size:11px;font-weight:700}
+    .notice{display:none;padding:18px;border:1px solid #fed7aa;background:#fff7ed;border-radius:15px;color:#9a3412;font-size:13px;line-height:1.55;text-align:center}
+    .preview{display:none;width:150px;height:150px;object-fit:cover;border-radius:50%;border:4px solid #16a34a;margin:16px auto 6px}
+    .status{text-align:center;font-size:12px;color:#64748b;margin:12px 0;line-height:1.5}
+    .actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
+    button{flex:1;min-width:120px;border:0;border-radius:11px;padding:13px 10px;font-weight:700;font-size:13px;cursor:pointer}
+    button:disabled{opacity:.45;cursor:not-allowed}
+    .primary{background:#4b0d82;color:#fff}.success{background:#16a34a;color:#fff}.light{background:#e5e7eb;color:#334155}
+    .foot{text-align:center;color:#94a3b8;font-size:10px;margin-top:14px}
+    @media(max-width:380px){.shell{padding:14px;border-radius:18px}h1{font-size:20px}.stage{min-height:250px}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="top"><span class="pill" onclick="goBack()">← Back</span><span>SELFIE VERIFICATION <span class="pill">Step 1/2</span></span><span class="pill">◎</span></div>
+    <h1>Let's take a selfie</h1>
+    <p class="sub">चेहरे को फ्रेम के बीच में रखें और कैमरे की ओर सीधे देखें।</p>
+    <div class="tips">
+      <span>अच्छी रोशनी वाली जगह पर खड़े हों</span>
+      <span>चेहरा पूरे गोल फ्रेम के अंदर रखें</span>
+      <span>चश्मा/मास्क हटाकर कैमरे की ओर देखें</span>
+    </div>
+    <section id="stage" class="stage">
+      <video id="camera" autoplay playsinline muted></video>
+      <div class="face-ring"></div>
+      <div id="hint" class="hint">Fit your face into the frame</div>
+    </section>
+    <div id="notice" class="notice"></div>
+    <img id="preview" class="preview" alt="Captured selfie preview">
+    <div id="status" class="status">नीचे Start Camera दबाएँ और browser permission में Allow चुनें।</div>
+    <div class="actions">
+      <button id="startBtn" class="primary" type="button" onclick="startCamera()">Start Camera</button>
+      <button id="captureBtn" class="success" type="button" onclick="capturePhoto()" disabled>Capture Face</button>
+    </div>
+    <div id="afterCapture" class="actions" style="display:none">
+      <button class="light" type="button" onclick="retakePhoto()">Retake</button>
+      <button class="success" type="button" onclick="sendPhotoToForm()">Use This Photo</button>
+    </div>
+    <div class="foot">Prerna Computer Education · Secure selfie capture</div>
+    <canvas id="canvas" hidden></canvas>
+  </main>
+<script>
+  let stream = null;
+  let capturedImage = '';
+  const $ = id => document.getElementById(id);
+
+  function stopCamera(){
+    if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}
+    const v=$('camera');
+    try{v.pause();}catch(e){}
+    v.srcObject=null;
+  }
+
+  async function startCamera(){
+    $('notice').style.display='none';
+    $('status').textContent='कैमरा permission माँगी जा रही है...';
+    $('startBtn').disabled=true;
+    try{
+      if(!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+        throw new Error('Camera requires a secure HTTPS page.');
+      }
+      stream=await navigator.mediaDevices.getUserMedia({
+        audio:false,
+        video:{facingMode:{ideal:'user'},width:{ideal:720},height:{ideal:960}}
+      });
+      $('camera').srcObject=stream;
+      await $('camera').play();
+      $('stage').style.display='flex';
+      $('captureBtn').disabled=false;
+      $('status').textContent='कैमरा चालू है। चेहरा फ्रेम में रखकर Capture Face दबाएँ।';
+      $('startBtn').textContent='Camera Ready';
+    }catch(err){
+      stopCamera();
+      $('stage').style.display='none';
+      $('notice').style.display='block';
+      $('notice').textContent = err.name==='NotAllowedError' || err.name==='SecurityError'
+        ? 'Camera permission नहीं मिली। Address bar में camera access Allow करें और पेज HTTPS पर खोलें।'
+        : 'कैमरा शुरू नहीं हुआ: '+(err.message||err.name||'Unknown error');
+      $('status').textContent='Permission Allow करने के बाद Start Camera दोबारा दबाएँ।';
+      $('startBtn').disabled=false;
+      $('startBtn').textContent='Try Camera Again';
+    }
+  }
+
+  function capturePhoto(){
+    const v=$('camera');
+    if(!stream || !v.videoWidth || !v.videoHeight){$('status').textContent='कैमरा अभी तैयार नहीं है।';return;}
+    const maxSide=1200;
+    const scale=Math.min(1,maxSide/Math.max(v.videoWidth,v.videoHeight));
+    const c=$('canvas');
+    c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);
+    const ctx=c.getContext('2d');
+    ctx.translate(c.width,0);ctx.scale(-1,1);ctx.drawImage(v,0,0,c.width,c.height);
+    capturedImage=c.toDataURL('image/jpeg',0.86);
+    $('preview').src=capturedImage;$('preview').style.display='block';
+    $('stage').style.display='none';
+    $('captureBtn').disabled=true;$('startBtn').style.display='none';
+    $('afterCapture').style.display='flex';
+    $('status').textContent='✓ Photo captured. Check the preview and press “Use This Photo”.';
+    stopCamera();
+  }
+
+  function retakePhoto(){
+    capturedImage='';$('preview').style.display='none';$('afterCapture').style.display='none';
+    $('startBtn').style.display='block';$('startBtn').disabled=false;$('startBtn').textContent='Start Camera';
+    $('captureBtn').disabled=true;$('stage').style.display='none';
+    $('status').textContent='फिर से camera शुरू करें।';
+    startCamera();
+  }
+
+  function sendPhotoToForm(){
+    if(!capturedImage){$('status').textContent='पहले selfie capture करें।';return;}
+    if(!window.opener || window.opener.closed){
+      $('notice').style.display='block';
+      $('notice').textContent='Admission form वाली पिछली tab उपलब्ध नहीं है। कृपया admission form से Start Face Scan दबाकर यह पेज खोलें।';
+      return;
+    }
+    window.opener.postMessage({type:'PCI_FACE_CAPTURE_SUCCESS',imageData:capturedImage},'*');
+    $('status').textContent='✓ Photo admission form को भेज दी गई है। यह window बंद हो रही है...';
+    setTimeout(()=>window.close(),500);
+  }
+
+  function goBack(){stopCamera();window.close();}
+  window.addEventListener('beforeunload',stopCamera);
+</script>
+</body>
+</html>
